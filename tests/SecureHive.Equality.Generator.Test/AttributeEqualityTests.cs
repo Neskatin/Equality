@@ -77,6 +77,37 @@ public sealed class AttributeEqualityTests
     }
 
     [Fact]
+    public void GetHashCode_ReferenceEqualityMemberMutated_ReturnsSameHashCode()
+    {
+        // Arrange
+        var value = new ReferenceValue("before");
+        var instance = new ClassWithReferenceEqualityAttribute { Value = value };
+        var hashCodeBefore = instance.GetHashCode();
+
+        // Act
+        value.Text = "after";
+        var hashCodeAfter = instance.GetHashCode();
+
+        // Assert
+        Assert.Equal(hashCodeBefore, hashCodeAfter);
+    }
+
+    [Fact]
+    public void GetHashCode_ReferenceEqualityMemberIsNull_ReturnsSameHashCode()
+    {
+        // Arrange
+        var left = new ClassWithReferenceEqualityAttribute();
+        var right = new ClassWithReferenceEqualityAttribute();
+
+        // Act
+        var leftHashCode = left.GetHashCode();
+        var rightHashCode = right.GetHashCode();
+
+        // Assert
+        Assert.Equal(leftHashCode, rightHashCode);
+    }
+
+    [Fact]
     public void ClassWithCustomEqualityAttribute_UsesTheCustomComparer()
     {
         // Arrange

@@ -13,6 +13,9 @@ public sealed class EquatableGenerator : IIncrementalGenerator
 {
     private const string EquatableAttributeName = "SecureHive.Equality.EquatableAttribute";
 
+    private static readonly SymbolDisplayFormat NullableFullyQualifiedFormat = SymbolDisplayFormat.FullyQualifiedFormat
+        .AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         context.RegisterPostInitializationOutput(static output => output.AddSource(
@@ -75,15 +78,21 @@ public sealed class EquatableGenerator : IIncrementalGenerator
     private static ImmutableArray<MemberModel> GetMembers(INamedTypeSymbol type, bool explicitMode, bool ignoreInheritedMembers)
     {
         var members = ImmutableArray.CreateBuilder<MemberModel>();
+        var derivedMemberNames = new HashSet<string>(StringComparer.Ordinal);
 
         for (var current = type; current is not null && current.SpecialType != SpecialType.System_Object; current = ignoreInheritedMembers ? null : current.BaseType)
         {
-            foreach (var symbol in current.GetMembers())
+            var currentMembers = current.GetMembers();
+            foreach (var symbol in currentMembers)
             {
                 if (symbol.IsStatic || symbol.DeclaredAccessibility != Accessibility.Public)
                 {
                     continue;
                 }
+
+                var hiddenDeclaringType = derivedMemberNames.Contains(symbol.Name)
+                    ? current.ToDisplayString(NullableFullyQualifiedFormat)
+                    : null;
 
                 if (symbol is IPropertySymbol property)
                 {
@@ -92,11 +101,11 @@ public sealed class EquatableGenerator : IIncrementalGenerator
                         continue;
                     }
 
-                    AddMember(members, property, property.Type, property.Name, isField: false, explicitMode);
+                    AddMember(members, property, property.Type, property.Name, hiddenDeclaringType, isField: false, explicitMode);
                 }
                 else if (symbol is IFieldSymbol field)
                 {
-                    AddMember(members, field, field.Type, field.Name, isField: true, explicitMode: true);
+                    AddMember(members, field, field.Type, field.Name, hiddenDeclaringType, isField: true, explicitMode: true);
                 }
             }
 
@@ -104,6 +113,8 @@ public sealed class EquatableGenerator : IIncrementalGenerator
             {
                 break;
             }
+
+            derivedMemberNames.UnionWith(currentMembers.Select(static member => member.Name));
         }
 
         return members.ToImmutable();
@@ -114,6 +125,7 @@ public sealed class EquatableGenerator : IIncrementalGenerator
         ISymbol symbol,
         ITypeSymbol type,
         string name,
+        string? hiddenDeclaringType,
         bool isField,
         bool explicitMode)
     {
@@ -129,7 +141,7 @@ public sealed class EquatableGenerator : IIncrementalGenerator
             return;
         }
 
-        members.Add(new(name, ToGlobalName(type), isField, comparer));
+        members.Add(new(name, ToGlobalName(type), hiddenDeclaringType, isField, comparer));
     }
 
     private static ComparerModel GetComparer(ImmutableArray<AttributeData> attributes)
@@ -302,6 +314,15 @@ public sealed class EquatableGenerator : IIncrementalGenerator
             source.AppendLine();
         }
 
+        if (type is { IsRecord: true, IsValueType: false })
+        {
+            source.AppendLine("            if (x.EqualityContract != y.EqualityContract)");
+            source.AppendLine("            {");
+            source.AppendLine("                return false;");
+            source.AppendLine("            }");
+            source.AppendLine();
+        }
+
         if (type.Members.Length == 0)
         {
             source.AppendLine("            return true;");
@@ -348,6 +369,15 @@ public sealed class EquatableGenerator : IIncrementalGenerator
             source.AppendLine();
         }
 
+        if (type is { IsRecord: true, IsValueType: false })
+        {
+            source.AppendLine("            if (x.EqualityContract != y.EqualityContract)");
+            source.AppendLine("            {");
+            source.AppendLine("                yield return new global::SecureHive.Equality.Inequality(basePath.Append(global::SecureHive.Equality.MemberPathSegment.Property(\"EqualityContract\")), x.EqualityContract, y.EqualityContract);");
+            source.AppendLine("            }");
+            source.AppendLine();
+        }
+
         foreach (var member in type.Members)
         {
             source.Append("            if (!").Append(EqualsExpression(member)).AppendLine(")");
@@ -356,10 +386,10 @@ public sealed class EquatableGenerator : IIncrementalGenerator
                 .Append(member.IsField ? "Field" : "Property")
                 .Append("(\"")
                 .Append(member.Name)
-                .Append("\")), x.")
-                .Append(member.Name)
-                .Append(", y.")
-                .Append(member.Name)
+                .Append("\")), ")
+                .Append(member.Access("x"))
+                .Append(", ")
+                .Append(member.Access("y"))
                 .AppendLine(");");
             source.AppendLine("            }");
         }
@@ -370,8 +400,8 @@ public sealed class EquatableGenerator : IIncrementalGenerator
 
     private static string EqualsExpression(MemberModel member)
     {
-        var left = "x." + member.Name;
-        var right = "y." + member.Name;
+        var left = member.Access("x");
+        var right = member.Access("y");
         return member.Comparer.Kind switch
         {
             EqualityKind.Reference => $"global::System.Object.ReferenceEquals({left}, {right})",
@@ -401,6 +431,13 @@ public sealed class EquatableGenerator : IIncrementalGenerator
             return;
         }
 
+        if (member.Comparer.Kind == EqualityKind.Reference)
+        {
+            source.Append("            hash.Add(global::System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(")
+                .Append(member.Access("obj")).AppendLine("));");
+            return;
+        }
+
         if (member.Comparer.Kind is EqualityKind.Ordered or EqualityKind.Unordered or EqualityKind.Set)
         {
             var methodName = member.Comparer.Kind switch
@@ -412,8 +449,8 @@ public sealed class EquatableGenerator : IIncrementalGenerator
             var comparer = SequenceComparerExpression(member);
             source.Append("            hash.Add(global::SecureHive.Equality.GeneratorRuntime.")
                 .Append(methodName)
-                .Append("(obj.")
-                .Append(member.Name);
+                .Append('(')
+                .Append(member.Access("obj"));
             if (comparer is not null)
             {
                 source.Append(", ").Append(comparer);
@@ -425,19 +462,19 @@ public sealed class EquatableGenerator : IIncrementalGenerator
 
         if (member.Comparer is { Kind: EqualityKind.String, Value: not null })
         {
-            source.Append("            hash.Add(obj.").Append(member.Name).Append(", global::System.StringComparer.")
+            source.Append("            hash.Add(").Append(member.Access("obj")).Append(", global::System.StringComparer.")
                 .Append(StringComparerName(member.Comparer.Value)).AppendLine(");");
             return;
         }
 
         if (member.Comparer.Kind == EqualityKind.Custom)
         {
-            source.Append("            hash.Add(obj.").Append(member.Name).Append(", ").Append(member.Comparer.ComparerType)
+            source.Append("            hash.Add(").Append(member.Access("obj")).Append(", ").Append(member.Comparer.ComparerType)
                 .Append('.').Append(member.Comparer.MemberName).AppendLine(");");
             return;
         }
 
-        source.Append("            hash.Add(obj.").Append(member.Name).AppendLine(");");
+        source.Append("            hash.Add(").Append(member.Access("obj")).AppendLine(");");
     }
 
     private static string? SequenceComparerExpression(MemberModel member)

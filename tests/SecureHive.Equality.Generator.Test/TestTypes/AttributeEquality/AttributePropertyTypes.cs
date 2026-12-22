@@ -2,7 +2,10 @@ using SecureHive.Equality;
 
 namespace SecureHive.Equality.Generator.Test.TestTypes.AttributeEquality;
 
-public sealed record ReferenceValue(string Text);
+public sealed record ReferenceValue(string Text)
+{
+    public string Text { get; set; } = Text;
+}
 
 public sealed class CaseInsensitiveStringComparer : IEqualityComparer<string?>
 {
