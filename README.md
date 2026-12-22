@@ -1,231 +1,206 @@
-# Blueprint.Dotnet
+# SecureHive.Equality
 
-[![PR Validation](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/pr.yml/badge.svg)](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/pr.yml)
-[![Nightly](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/nightly.yml/badge.svg)](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/nightly.yml)
-[![Deployment](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/deployment.yml/badge.svg)](https://github.com/Neskatin/Blueprint.Dotnet/actions/workflows/deployment.yml)
+[![PR Validation](https://github.com/Neskatin/Equality/actions/workflows/pr.yml/badge.svg)](https://github.com/Neskatin/Equality/actions/workflows/pr.yml)
+[![Nightly](https://github.com/Neskatin/Equality/actions/workflows/nightly.yml/badge.svg)](https://github.com/Neskatin/Equality/actions/workflows/nightly.yml)
+[![Deployment](https://github.com/Neskatin/Equality/actions/workflows/deployment.yml/badge.svg)](https://github.com/Neskatin/Equality/actions/workflows/deployment.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Blueprint/Boilerplate for .NET projects.
+SecureHive.Equality is an attribute-driven C# equality source generation library.
+Add attributes to your model types and members, and the generator emits equality
+code at compile time instead of relying on runtime reflection.
 
-<!-- blueprint:start -->
-## Using this template
+It is useful when equality rules are part of your domain model: case-insensitive
+identifiers, ordered or unordered collections, tolerated numeric precision,
+ignored technical fields, reference-only members, or custom comparers.
 
-This repository is a GitHub template. It gives a new .NET repository a ready-made
-build setup, CI/CD pipelines, dependency updates, license checks, and AI agent
-instructions, so you can start writing code right away.
+## Packages
 
-### What's included
+Use the runtime attribute package together with the generator package:
 
-| Area                 | What you get                                                                                                   |
-|----------------------|----------------------------------------------------------------------------------------------------------------|
-| Build                | .NET 11 SDK pinned in `global.json`, shared `Directory.Build.props`, nullable enabled, warnings as errors      |
-| Packages             | Central package management, transitive pinning, lock files (locked restore in CI)                              |
-| NuGet sources        | `NuGet.config` with nuget.org and GitHub Packages, scoped via package source mapping                           |
-| Tests                | xUnit v3 on Microsoft.Testing.Platform, code coverage and TRX reports preconfigured for everything in `tests/` |
-| Code style           | Extensive `.editorconfig`, enforced with `dotnet format`                                                       |
-| Versioning           | GitVersion (ContinuousDelivery) with `+semver:` commit message bumps                                           |
-| CI/CD                | PR validation, nightly validation with NuGet Audit, deployment to GitHub Packages with repository tags         |
-| Dependency updates   | Renovate configuration for NuGet packages, the .NET SDK, and .NET tools                                        |
-| License compliance   | `nuget-license` with an allow-list of licenses                                                                 |
-| AI agents            | `AGENTS.md` with coding, testing, and architecture rules, referenced by `CLAUDE.md` and `GEMINI.md`            |
-| Developer experience | `Makefile` with shortcuts, issue templates, PR template, changelog                                             |
+```xml
 
-### Create a new project
+<PackageReference Include="SecureHive.Equality" Version="1.0.0"/>
+<PackageReference Include="SecureHive.Equality.Generator" Version="1.0.0"
+                  OutputItemType="Analyzer"
+                  ReferenceOutputAssembly="false"
+                  PrivateAssets="all"/>
+```
 
-1. Click **Use this template** on [GitHub](https://github.com/Neskatin/Blueprint.Dotnet) and create your repository.
-2. Clone the new repository and run the setup script from its root:
+The runtime package contains the public attributes and inequality reporting
+types. The generator package is consumed as a Roslyn analyzer and emits the
+equality implementation during compilation.
 
-   ```bash
-   ./setup.sh
-   ```
+## Quick Start
 
-   The script asks for a few values and suggests defaults from the folder name,
-   the git remote, and `Directory.Build.props`. To run it without prompts:
+Mark a `partial` class, struct, record, or record struct with `[Equatable]`.
+Public readable properties are compared by default. Public fields are compared
+only when they are explicitly marked with an equality attribute.
 
-   ```bash
-   ./setup.sh --name My.Project --description "My project" --yes
-   ```
+```csharp
+using SecureHive.Equality;
 
-   Run `./setup.sh --help` for all options. Execute the script, do not `source` it.
+[Equatable]
+public partial class PackageManifest
+{
+    [StringEquality(StringComparison.OrdinalIgnoreCase)]
+    public required string Id { get; init; }
 
-3. Review the changes, then commit and push:
+    public required string Version { get; init; }
 
-   ```bash
-   git status && git diff
-   git add -A && git commit -m "Initialize My.Project from Blueprint.Dotnet" && git push
-   ```
+    [OrderedEquality(StringComparison.OrdinalIgnoreCase)]
+    public required string[] Tags { get; init; }
 
-### What `setup.sh` does
+    [PrecisionEquality(0.01)]
+    public double Score { get; init; }
 
-- Replaces the template name, repository URL, and description in all files
-- Renames `Blueprint.Dotnet.slnx` to `<ProjectName>.slnx`
-- Points the GitHub Packages NuGet source to the owner of your repository
-- Updates authors, company, and the license year
-- Enables the GitHub workflows (they are disabled in the template repository itself)
-- Removes this section from the README
-- Optionally, with the GitHub CLI (`gh`): creates the GitHub environment for
-  publishing and sets the default GitHub Actions token to read-only
-- Deletes itself (keep it with `--keep-script`)
+    [IgnoreEquality]
+    public int Revision { get; init; }
+}
+```
 
-Requirements: `bash`, `perl`, and `git`. `gh` (authenticated) and `jq` are optional.
+The generator emits an implementation similar to hand-written equality code:
 
-### After setup
+- `Equals(T? other)`
+- `Equals(object? obj)` for non-record types
+- `GetHashCode()`
+- `==` and `!=` operators for non-record types
+- a nested `EqualityComparer` with `Default`, `Equals`, `GetHashCode`, and
+  `Inequalities`
 
-- Install the [Mend Renovate GitHub App](https://github.com/apps/renovate) for your repository.
-- Add the Renovate secret `GITHUB_PACKAGES_TOKEN` (classic PAT with `read:packages`)
-  in the [Mend developer portal](https://developer.mend.io).
-- Protect `main` and require the **PR Validation** checks.
-- Add your first projects (see [Project structure](#project-structure)).
-<!-- blueprint:end -->
+```csharp
+var left = new PackageManifest
+{
+    Id = "SecureHive.Equality",
+    Version = "1.0.0",
+    Tags = ["source-generator", "equality"],
+    Score = 9.991,
+    Revision = 1,
+};
 
-## Prerequisites
+var right = new PackageManifest
+{
+    Id = "securehive.equality",
+    Version = "1.0.0",
+    Tags = ["source-generator", "equality"],
+    Score = 9.992,
+    Revision = 42,
+};
 
-- [.NET SDK 11](https://dotnet.microsoft.com/download) (the exact version is pinned in `global.json`)
-- `make` (optional, for the shortcuts below)
+Console.WriteLine(left == right); // True
+Console.WriteLine(PackageManifest.EqualityComparer.Default.Equals(left, right)); // True
+```
 
-## Getting started
+## Records
+
+Records are supported, including positional records. For positional parameters,
+target attributes at the generated property:
+
+```csharp
+using SecureHive.Equality;
+
+[Equatable]
+public sealed partial record PackageIdentity(
+    [property: StringEquality(StringComparison.OrdinalIgnoreCase)] string Id,
+    [property: OrderedEquality(StringComparison.OrdinalIgnoreCase)] string[] Tags,
+    [property: IgnoreEquality] int Revision);
+```
+
+## Explicit Mode
+
+Use `[Equatable(Explicit = true)]` when only marked members should participate
+in equality:
+
+```csharp
+using SecureHive.Equality;
+
+[Equatable(Explicit = true)]
+public partial class ApiToken
+{
+    [DefaultEquality]
+    public required string Name { get; init; }
+
+    public required string Secret { get; init; }
+}
+```
+
+`Secret` is ignored because it has no equality attribute.
+
+## Equality Attributes
+
+| Attribute             | Behavior                                                                                         |
+|-----------------------|--------------------------------------------------------------------------------------------------|
+| `[DefaultEquality]`   | Uses `EqualityComparer<T>.Default`; useful for marking members in explicit mode.                 |
+| `[IgnoreEquality]`    | Excludes a property or field from generated equality.                                            |
+| `[StringEquality]`    | Uses a specific `StringComparison` for string members.                                           |
+| `[PrecisionEquality]` | Treats numeric values as equal when their absolute difference is below the configured precision. |
+| `[ReferenceEquality]` | Uses `ReferenceEquals` for the member.                                                           |
+| `[CustomEquality]`    | Uses a static comparer member, such as `MyComparer.Default`.                                     |
+| `[OrderedEquality]`   | Compares sequences item-by-item in order.                                                        |
+| `[UnorderedEquality]` | Compares sequences without requiring the same order, while preserving duplicate counts.          |
+| `[SetEquality]`       | Compares sequences as sets, ignoring order and duplicates.                                       |
+
+Sequence attributes can use the default item comparer, a `StringComparison`, or
+a custom comparer type/member:
+
+```csharp
+[OrderedEquality(StringComparison.OrdinalIgnoreCase)]
+public required string[] Tags { get; init; }
+
+[UnorderedEquality(typeof(TagComparer), nameof(TagComparer.Default))]
+public required string[] Aliases { get; init; }
+```
+
+Custom equality uses the same comparer-member pattern:
+
+```csharp
+[CustomEquality(typeof(TagComparer), nameof(TagComparer.Default))]
+public required string Tag { get; init; }
+```
+
+## Inherited Members
+
+By default, public readable properties inherited from base classes participate
+in generated equality. Use `IgnoreInheritedMembers = true` to compare only the
+members declared on the annotated type:
+
+```csharp
+[Equatable(IgnoreInheritedMembers = true)]
+public partial class DerivedPackage : PackageBase
+{
+    public required string Id { get; init; }
+}
+```
+
+## Inequality Reporting
+
+The nested comparer can report member-level differences:
+
+```csharp
+foreach (var inequality in PackageManifest.EqualityComparer.Default.Inequalities(left, right))
+{
+    Console.WriteLine(inequality);
+}
+```
+
+Each `Inequality` includes a `MemberPath`, the left value, and the right value.
+
+## Sample
+
+Run the sample application:
 
 ```bash
-make restore   # restore local tools and NuGet packages
-make build     # build the solution
-make test      # run all tests
+dotnet run --project samples/SecureHive.Equality.Sample
 ```
 
-Before you open a pull request, run all checks at once:
+## Development
+
+Requires the .NET SDK pinned in `global.json`. Run all checks (build, test, lint, license) with:
 
 ```bash
-make check     # restore, build, test, lint, license
+make check
 ```
 
-### Make targets
-
-| Target          | Description                                                  |
-|-----------------|--------------------------------------------------------------|
-| `make help`     | List all targets                                             |
-| `make restore`  | Restore local dotnet tools and NuGet packages                |
-| `make build`    | Build the solution                                           |
-| `make test`     | Run all tests                                                |
-| `make coverage` | Run tests with code coverage and create an HTML report       |
-| `make format`   | Apply code formatting                                        |
-| `make lint`     | Check code formatting without changing files                 |
-| `make license`  | Check the licenses of all NuGet packages                     |
-| `make outdated` | List outdated NuGet packages                                 |
-| `make version`  | Show the version calculated by GitVersion                    |
-| `make clean`    | Remove build output and test results                         |
-| `make check`    | Run all pre-PR checks                                        |
-
-Use `CONFIGURATION=Release` to build in release mode, e.g. `make build CONFIGURATION=Release`.
-
-Without `make`, use the `dotnet` CLI directly:
-
-```bash
-dotnet tool restore
-dotnet build
-dotnet test
-dotnet format
-```
-
-### Private GitHub Packages
-
-Packages matching `SecureHive.*` are restored from GitHub Packages. CI authenticates
-this source automatically. Locally, authenticate once with a personal access token
-with the `read:packages` scope:
-
-```bash
-dotnet nuget update source GitHub -u <github-user> -p <token> --store-password-in-clear-text
-```
-
-On Windows, you can omit `--store-password-in-clear-text`.
-
-## Project structure
-
-```text
-.
-├── src/                       # Application and library projects (packed as NuGet packages)
-├── tests/                     # Test projects (xUnit v3, Microsoft.Testing.Platform)
-├── .github/                   # Workflows, issue and pull request templates
-├── Directory.Build.props      # Shared build and package settings
-├── Directory.Packages.props   # Central package versions
-├── global.json                # Pinned .NET SDK and test runner
-├── GitVersion.yml             # Versioning configuration
-├── NuGet.config               # Package sources and source mapping
-├── renovate.json5             # Dependency update configuration
-└── AGENTS.md                  # Instructions for AI coding agents
-```
-
-Conventions:
-
-- Put production projects in `src/` and test projects in `tests/`.
-- Name test projects `<Project>.Test` and `<Project>.IntegrationTest`. They get access
-  to `internal` members of `<Project>` automatically.
-- Projects in `tests/` reference xUnit, code coverage, and TRX reporting automatically.
-  Do not add these packages again.
-- Add package versions only to `Directory.Packages.props`, never to a project file.
-- Commit the `packages.lock.json` files. CI restores in locked mode and fails if
-  they are out of date.
-
-Example: add a library and its tests
-
-```bash
-dotnet new classlib -o src/My.Library
-dotnet new console -o tests/My.Library.Test
-dotnet sln add src/My.Library tests/My.Library.Test
-dotnet add tests/My.Library.Test reference src/My.Library
-```
-
-## CI/CD
-
-All workflows use the reusable workflows from
-[Neskatin/Workflows](https://github.com/Neskatin/Workflows).
-
-| Workflow                                            | Trigger                                    | What it does                                                         |
-|-----------------------------------------------------|--------------------------------------------|----------------------------------------------------------------------|
-| [PR Validation](.github/workflows/pr.yml)           | Pull requests to `main`, manual            | Lint, test, build, and pack (no publishing)                          |
-| [Nightly](.github/workflows/nightly.yml)            | Daily at 02:00 UTC on `main`, manual       | Lint, test, build, and NuGet Audit (fails on high vulnerabilities)   |
-| [Deployment](.github/workflows/deployment.yml)      | Push to `main` with changes in `src/` etc. | Version, pack, publish to GitHub Packages, tag `v<version>` and `latest` |
-
-Publishing and tagging run in the GitHub Environment `Blueprint.Dotnet`. Add protection
-rules there if releases need an approval.
-
-## Versioning
-
-Versions are calculated by [GitVersion](https://gitversion.net) from git history and
-`v`-prefixed tags. By default, each release increments the patch version. To bump a
-different part, add one of these to a commit message (the
-[pull request template](.github/pull_request_template.md) has a block for it):
-
-```text
-+semver: major
-+semver: minor
-+semver: patch
-```
-
-Run `make version` to see the version for the current commit.
-
-## Dependency updates
-
-[Renovate](https://docs.renovatebot.com) opens pull requests for NuGet packages, the
-.NET SDK in `global.json`, and the tools in `dotnet-tools.json` once a month. Minor
-and patch NuGet updates are grouped, major updates get their own pull request.
-Security updates ignore the schedule. Nothing is merged automatically.
-
-## License compliance
-
-`make license` checks all direct and transitive packages against the allowed licenses
-in `nuget-allowed-types.json`. Run it whenever you add or update a package. Use the
-other `nuget-*.json` files to ignore packages or to fix packages with missing or
-wrong license information.
-
-## AI coding agents
-
-`AGENTS.md` contains the rules for coding, testing, architecture, and pull requests.
-`CLAUDE.md` and `GEMINI.md` reference it, so all agents follow the same rules.
-Update `AGENTS.md` when your project's conventions change.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Record notable changes in
-[CHANGELOG.md](CHANGELOG.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
