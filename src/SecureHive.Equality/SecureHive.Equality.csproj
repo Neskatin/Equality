@@ -1,10 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
     <PackageId>SecureHive.Equality</PackageId>
     <Description>Source generator, attributes, and runtime helpers that implement equality for C# types at compile time.</Description>
-    <LangVersion>latest</LangVersion>
+    <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
 
   <!-- Build-order reference only: the generator is shipped inside this package and must not run on this project. -->
