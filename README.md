@@ -13,22 +13,17 @@ It is useful when equality rules are part of your domain model: case-insensitive
 identifiers, ordered or unordered collections, tolerated numeric precision,
 ignored technical fields, reference-only members, or custom comparers.
 
-## Packages
-
-Use the runtime attribute package together with the generator package:
+## Installation
 
 ```xml
-
-<PackageReference Include="SecureHive.Equality" Version="1.0.0"/>
-<PackageReference Include="SecureHive.Equality.Generator" Version="1.0.0"
-                  OutputItemType="Analyzer"
-                  ReferenceOutputAssembly="false"
-                  PrivateAssets="all"/>
+<PackageReference Include="SecureHive.Equality" Version="x.y.z"/>
 ```
 
-The runtime package contains the public attributes and inequality reporting
-types. The generator package is consumed as a Roslyn analyzer and emits the
-equality implementation during compilation.
+The package contains the public attributes, the inequality reporting types, and
+the Roslyn source generator that emits the equality implementation during
+compilation.
+
+When upgrading from 1.0.0, remove the `SecureHive.Equality.Generator` package reference. The generator is now included in the main package, and the separate package no longer receives updates.
 
 ## Quick Start
 
