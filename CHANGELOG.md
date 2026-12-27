@@ -7,8 +7,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-27
+
+### Added
+
+- `SecureHive.Equality` is now marked as compatible with trimming and Native AOT.
+
 ### Changed
 
+- **Breaking:** `SecureHive.Equality` now targets .NET 11 instead of .NET Standard 2.0.
 - `SecureHive.Equality` now includes the source generator, so a single package reference is enough.
 
 ### Removed
