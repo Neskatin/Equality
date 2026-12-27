@@ -3,8 +3,17 @@
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <PackageId>SecureHive.Equality</PackageId>
-    <Description>Attribute surface and runtime helpers for SecureHive equality source generation.</Description>
+    <Description>Source generator, attributes, and runtime helpers that implement equality for C# types at compile time.</Description>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
+
+  <!-- Build-order reference only: the generator is shipped inside this package and must not run on this project. -->
+  <ItemGroup>
+    <ProjectReference Include="..\SecureHive.Equality.Generator\SecureHive.Equality.Generator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all"/>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\SecureHive.Equality.Generator\bin\$(Configuration)\netstandard2.0\SecureHive.Equality.Generator.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false"/>
+  </ItemGroup>
 
 </Project>
